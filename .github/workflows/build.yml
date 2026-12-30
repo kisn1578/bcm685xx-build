@@ -39,19 +39,19 @@ on:
       uboot_ref:
         description: 'U-Boot 源码 ref（分支 / tag / commit）'
         type: string
-        default: '06bdc1767f05ae1ae0d7590d5d5e3957a0617ecb'
+        default: '98c29fabf940e38bb7c02752cce1db5937bb1d59'
       firmware_ref:
         description: 'ImmortalWrt 源码 ref（分支 / tag / commit）'
         type: string
-        default: '97ece8f0977007e2c516b662cada64bc2bef81aa'
+        default: '72e9e34ba038ee5297f7d7ac4cb6c095e9c41124'
       tools_ref:
         description: 'bcm685xx-migration-tools 源码 ref'
         type: string
-        default: '324a78a4230f3a39e81c07ded70104fb1dc655c3'
+        default: 'c56033de13381137c164c4a710f29adea772c513'
       factory_ref:
         description: 'bcm685xx-factory 源码 ref'
         type: string
-        default: '11b9dc39959d4607f4466632b0caa6bd08548b9e'
+        default: 'eacd6911ebb8db5b1a6e20f30c9237e671d8002f'
 
 permissions:
   contents: write
@@ -61,10 +61,10 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  UBOOT_REPO: zt406600/bcm685xx-uboot
-  FIRMWARE_REPO: zt406600/bcm685xx-immortalwrt
-  TOOLS_REPO: zt406600/bcm685xx-migration-tools
-  FACTORY_REPO: zt406600/bcm685xx-factory
+  UBOOT_REPO: crysister/bcm685xx-uboot
+  FIRMWARE_REPO: crysister/bcm685xx-immortalwrt
+  TOOLS_REPO: crysister/bcm685xx-migration-tools
+  FACTORY_REPO: crysister/bcm685xx-factory
 
 jobs:
   # ==========================================================================
@@ -86,7 +86,7 @@ jobs:
 
       - name: 拉取 U-Boot 源码
         env:
-          REF: ${{ inputs.uboot_ref || '06bdc1767f05ae1ae0d7590d5d5e3957a0617ecb' }}
+          REF: ${{ inputs.uboot_ref || '98c29fabf940e38bb7c02752cce1db5937bb1d59' }}
         run: |
           set -e
           git init "$GITHUB_WORKSPACE/uboot"
@@ -141,7 +141,7 @@ jobs:
 
       - name: 编译 bcm685xx-migration-tools
         env:
-          REF: ${{ inputs.tools_ref || '324a78a4230f3a39e81c07ded70104fb1dc655c3' }}
+          REF: ${{ inputs.tools_ref || 'c56033de13381137c164c4a710f29adea772c513' }}
         run: |
           set -e
           git init "$GITHUB_WORKSPACE/mtools"
@@ -156,7 +156,7 @@ jobs:
 
       - name: 编译 bcm685xx-factory
         env:
-          REF: ${{ inputs.factory_ref || '11b9dc39959d4607f4466632b0caa6bd08548b9e' }}
+          REF: ${{ inputs.factory_ref || 'eacd6911ebb8db5b1a6e20f30c9237e671d8002f' }}
         run: |
           set -e
           git init "$GITHUB_WORKSPACE/factory"
@@ -221,7 +221,7 @@ jobs:
 
       - name: 拉取 ImmortalWrt 源码
         env:
-          REF: ${{ inputs.firmware_ref || '97ece8f0977007e2c516b662cada64bc2bef81aa' }}
+          REF: ${{ inputs.firmware_ref || '72e9e34ba038ee5297f7d7ac4cb6c095e9c41124' }}
         run: |
           set -e
           git init "$GITHUB_WORKSPACE/openwrt"
@@ -252,7 +252,11 @@ jobs:
         run: |
           set -e
           cd openwrt
-          cp configs/bcm685xx.config .config
+          if [ -f configs/fiberhome-hg5382a3.config ]; then
+            cp configs/fiberhome-hg5382a3.config .config
+          else
+            cp configs/bcm685xx.config .config
+          fi
           make defconfig
           if ! grep -q '^CONFIG_TARGET_bcmbca_generic_DEVICE_fiberhome_hg5382a3=y' .config; then
             echo "::error::配置里没有选中 fiberhome_hg5382a3 设备"
@@ -326,8 +330,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG_IN: ${{ inputs.release_tag }}
-          UBOOT_REF: ${{ inputs.uboot_ref || '06bdc1767f05ae1ae0d7590d5d5e3957a0617ecb' }}
-          FW_REF: ${{ inputs.firmware_ref || '97ece8f0977007e2c516b662cada64bc2bef81aa' }}
+          UBOOT_REF: ${{ inputs.uboot_ref || '98c29fabf940e38bb7c02752cce1db5937bb1d59' }}
+          FW_REF: ${{ inputs.firmware_ref || '72e9e34ba038ee5297f7d7ac4cb6c095e9c41124' }}
         run: |
           set -e
           cd dist
