@@ -10,10 +10,6 @@
 name: Build HG5382A3 firmware
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/build.yml'
   workflow_dispatch:
     inputs:
       build_uboot:
