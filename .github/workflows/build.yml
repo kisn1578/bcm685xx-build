@@ -10,6 +10,10 @@
 name: Build HG5382A3 firmware
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build.yml'
   workflow_dispatch:
     inputs:
       build_uboot:
@@ -68,7 +72,7 @@ jobs:
   # ==========================================================================
   uboot:
     name: U-Boot (HG5382A3)
-    if: ${{ inputs.build_uboot }}
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_uboot }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -82,7 +86,7 @@ jobs:
 
       - name: 拉取 U-Boot 源码
         env:
-          REF: ${{ inputs.uboot_ref }}
+          REF: ${{ inputs.uboot_ref || '06bdc1767f05ae1ae0d7590d5d5e3957a0617ecb' }}
         run: |
           set -e
           git init "$GITHUB_WORKSPACE/uboot"
@@ -122,7 +126,7 @@ jobs:
   # ==========================================================================
   tools:
     name: Tools (aarch64 静态)
-    if: ${{ inputs.build_tools }}
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_tools }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -137,7 +141,7 @@ jobs:
 
       - name: 编译 bcm685xx-migration-tools
         env:
-          REF: ${{ inputs.tools_ref }}
+          REF: ${{ inputs.tools_ref || '324a78a4230f3a39e81c07ded70104fb1dc655c3' }}
         run: |
           set -e
           git init "$GITHUB_WORKSPACE/mtools"
@@ -152,7 +156,7 @@ jobs:
 
       - name: 编译 bcm685xx-factory
         env:
-          REF: ${{ inputs.factory_ref }}
+          REF: ${{ inputs.factory_ref || '11b9dc39959d4607f4466632b0caa6bd08548b9e' }}
         run: |
           set -e
           git init "$GITHUB_WORKSPACE/factory"
@@ -180,7 +184,7 @@ jobs:
   # ==========================================================================
   firmware:
     name: ImmortalWrt (fiberhome_hg5382a3)
-    if: ${{ inputs.build_firmware }}
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_firmware }}
     runs-on: ubuntu-24.04
     timeout-minutes: 355
     steps:
@@ -217,7 +221,7 @@ jobs:
 
       - name: 拉取 ImmortalWrt 源码
         env:
-          REF: ${{ inputs.firmware_ref }}
+          REF: ${{ inputs.firmware_ref || '97ece8f0977007e2c516b662cada64bc2bef81aa' }}
         run: |
           set -e
           git init "$GITHUB_WORKSPACE/openwrt"
@@ -308,7 +312,7 @@ jobs:
   release:
     name: 发布 Release
     needs: [uboot, firmware, tools]
-    if: ${{ always() && inputs.publish_release && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.publish_release && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -322,8 +326,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG_IN: ${{ inputs.release_tag }}
-          UBOOT_REF: ${{ inputs.uboot_ref }}
-          FW_REF: ${{ inputs.firmware_ref }}
+          UBOOT_REF: ${{ inputs.uboot_ref || '06bdc1767f05ae1ae0d7590d5d5e3957a0617ecb' }}
+          FW_REF: ${{ inputs.firmware_ref || '97ece8f0977007e2c516b662cada64bc2bef81aa' }}
         run: |
           set -e
           cd dist
