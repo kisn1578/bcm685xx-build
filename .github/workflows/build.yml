@@ -4,7 +4,7 @@
 #
 # 放置位置：你的 GitHub 仓库根目录 .github/workflows/build.yml
 # 触发方式：Actions -> "Build HG5382A3 firmware" -> Run workflow
-# 源码来源：zt406600 的 fork（HG5382A3 板级支持，即 bcm685xx-immortalwrt PR #2）
+# 源码来源：crysister 主线（2026-12-31 合并 HG5382A3/G3000T 统一布局）
 #           默认锁定到已核对过的提交，可在运行参数里改成 main 或其它提交
 # ============================================================================
 name: Build HG5382A3 firmware
