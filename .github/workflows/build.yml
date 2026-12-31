@@ -75,31 +75,67 @@ env:
 
 jobs:
   # ==========================================================================
+  # 0) 根据所选设备动态生成 U-Boot / 固件编译矩阵
+  #    （job 级 if 先于 matrix 展开，因此不能在 if 中直接引用 matrix.*）
+  # ==========================================================================
+  plan:
+    name: 计算编译矩阵
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      uboot: ${{ steps.calc.outputs.uboot }}
+      firmware: ${{ steps.calc.outputs.firmware }}
+      uboot_count: ${{ steps.calc.outputs.uboot_count }}
+      firmware_count: ${{ steps.calc.outputs.firmware_count }}
+    steps:
+      - name: 生成设备矩阵
+        id: calc
+        shell: python
+        env:
+          BOARD: ${{ inputs.board || 'all' }}
+        run: |
+          import json, os
+
+          uboot_all = [
+              {"board": "tewa-1108v", "target": "tewa-1108v", "defconfig": "tewa_1108v_defconfig"},
+              {"board": "fiberhome-hg5382a3", "target": "fiberhome-hg5382a3", "defconfig": "fiberhome_hg5382a3_defconfig"},
+              {"board": "sony-g3000t", "target": "sony-g3000t", "defconfig": "sony_g3000t_defconfig"},
+              {"board": "sony-g3000t", "target": "sony-g3000t-vmlinux", "defconfig": "sony_g3000t_vmlinux_defconfig"},
+          ]
+          firmware_all = [
+              {"board": "tewa-1108v", "config": "configs/bcm685xx.config", "device": "tianyi_tewa_1108v"},
+              {"board": "fiberhome-hg5382a3", "config": "configs/fiberhome-hg5382a3.config", "device": "fiberhome_hg5382a3"},
+              {"board": "sony-g3000t", "config": "configs/sony-g3000t.config", "device": "sony_nsd_g3000t"},
+          ]
+          board = os.environ["BOARD"]
+          pick = lambda items: items if board == "all" else [x for x in items if x["board"] == board]
+          uboot = {"include": pick(uboot_all)}
+          firmware = {"include": pick(firmware_all)}
+          dump = lambda obj: json.dumps(obj, separators=(",", ":"))
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write(f"uboot={dump(uboot)}\n")
+              f.write(f"firmware={dump(firmware)}\n")
+              f.write(f"uboot_count={len(uboot['include'])}\n")
+              f.write(f"firmware_count={len(firmware['include'])}\n")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+              f.write("### 编译计划\n")
+              f.write(f"- 目标设备：`{board}`\n")
+              f.write(f"- U-Boot：`{' '.join(x['target'] for x in uboot['include'])}`\n")
+              f.write(f"- ImmortalWrt：`{' '.join(x['board'] for x in firmware['include'])}`\n")
+
+  # ==========================================================================
   # 1) U-Boot：直接调用上游 scripts/build-bcm685xx.sh，约 2~4 分钟/板
   # ==========================================================================
   uboot:
     name: U-Boot (${{ matrix.target }})
-    if: >-
-      ${{ (github.event_name != 'workflow_dispatch' || inputs.build_uboot) &&
-          ((inputs.board || 'all') == 'all' || (inputs.board || 'all') == matrix.board) }}
+    needs: plan
+    if: ${{ (github.event_name != 'workflow_dispatch' || inputs.build_uboot) && needs.plan.outputs.uboot_count != '0' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - board: tewa-1108v
-            target: tewa-1108v
-            defconfig: tewa_1108v_defconfig
-          - board: fiberhome-hg5382a3
-            target: fiberhome-hg5382a3
-            defconfig: fiberhome_hg5382a3_defconfig
-          - board: sony-g3000t
-            target: sony-g3000t
-            defconfig: sony_g3000t_defconfig
-          - board: sony-g3000t
-            target: sony-g3000t-vmlinux
-            defconfig: sony_g3000t_vmlinux_defconfig
+      matrix: ${{ fromJSON(needs.plan.outputs.uboot) }}
     steps:
       - name: 安装编译依赖
         run: |
@@ -209,24 +245,13 @@ jobs:
   # ==========================================================================
   firmware:
     name: ImmortalWrt (${{ matrix.board }})
-    if: >-
-      ${{ (github.event_name != 'workflow_dispatch' || inputs.build_firmware) &&
-          ((inputs.board || 'all') == 'all' || (inputs.board || 'all') == matrix.board) }}
+    needs: plan
+    if: ${{ (github.event_name != 'workflow_dispatch' || inputs.build_firmware) && needs.plan.outputs.firmware_count != '0' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 355
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - board: tewa-1108v
-            config: configs/bcm685xx.config
-            device: tianyi_tewa_1108v
-          - board: fiberhome-hg5382a3
-            config: configs/fiberhome-hg5382a3.config
-            device: fiberhome_hg5382a3
-          - board: sony-g3000t
-            config: configs/sony-g3000t.config
-            device: sony_nsd_g3000t
+      matrix: ${{ fromJSON(needs.plan.outputs.firmware) }}
     steps:
       - name: 释放磁盘空间
         run: |
@@ -353,7 +378,7 @@ jobs:
   # ==========================================================================
   release:
     name: 发布 Release
-    needs: [uboot, firmware, tools]
+    needs: [plan, uboot, firmware, tools]
     if: >-
       ${{ always() && github.event_name == 'workflow_dispatch' && inputs.publish_release &&
           !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
