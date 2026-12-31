@@ -44,7 +44,7 @@
 
 ## 使用方法
 
-1. 打开本仓库 **Actions** → 左侧选择 **Build BCM685xx (Cloud)** → **Run workflow**。
+1. 打开本仓库 **Actions** → 左侧选择 **Build BCM685xx** → **Run workflow**。
 2. 选择目标设备 `board`（默认 `all`，即编译全部设备），其余开关默认全开：
    - 只想快速出 U-Boot 或工具：取消勾选 `build_firmware`；
    - 只想编译某一款设备：把 `board` 改为对应设备名，矩阵会自动跳过其它设备；

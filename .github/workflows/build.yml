@@ -7,9 +7,9 @@
 #   - crysister/bcm685xx-migration-tools   路由端迁移/救援静态工具 (Rust)
 #   - crysister/bcm685xx-factory           factory 分区备份/生成/校验 (Rust)
 #
-# 触发方式：Actions -> "Build BCM685xx (Cloud)" -> Run workflow
+# 触发方式：Actions -> "Build BCM685xx" -> Run workflow
 # ============================================================================
-name: Build BCM685xx (Cloud)
+name: Build BCM685xx
 
 on:
   workflow_dispatch:
