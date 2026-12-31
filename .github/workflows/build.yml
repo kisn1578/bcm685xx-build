@@ -1,59 +1,70 @@
 # ============================================================================
-# FiberHome HG5382A3 (Broadcom BCM68560_B1 / BCM6856 / 968560REF)
-# 云端编译：U-Boot + ImmortalWrt 固件 + 路由端静态工具（migration-tools / factory）
+# Broadcom BCM685xx 纯云端编译（GitHub Actions）
 #
-# 放置位置：你的 GitHub 仓库根目录 .github/workflows/build.yml
-# 触发方式：Actions -> "Build HG5382A3 firmware" -> Run workflow
-# 源码来源：crysister 主线（2026-12-31 合并 HG5382A3/G3000T 统一布局）
-#           默认锁定到已核对过的提交，可在运行参数里改成 main 或其它提交
+# 本仓库不存放任何源码或工具二进制，全部直接拉取 crysister 上游项目：
+#   - crysister/bcm685xx-uboot             U-Boot 2026.07 + 官方分板构建脚本
+#   - crysister/bcm685xx-immortalwrt       ImmortalWrt 6.18 (bcmbca/generic)
+#   - crysister/bcm685xx-migration-tools   路由端迁移/救援静态工具 (Rust)
+#   - crysister/bcm685xx-factory           factory 分区备份/生成/校验 (Rust)
+#
+# 触发方式：Actions -> "Build BCM685xx (Cloud)" -> Run workflow
 # ============================================================================
-name: Build HG5382A3 firmware
+name: Build BCM685xx (Cloud)
 
 on:
   workflow_dispatch:
     inputs:
+      board:
+        description: '目标设备（all = 全部 bcm685xx 设备）'
+        type: choice
+        options:
+          - all
+          - tewa-1108v
+          - fiberhome-hg5382a3
+          - sony-g3000t
+        default: all
       build_uboot:
-        description: '编译 U-Boot（fiberhome_hg5382a3_defconfig）'
+        description: '编译 U-Boot（按矩阵构建全部/所选设备的 defconfig）'
         type: boolean
         default: true
       build_firmware:
-        description: '编译 ImmortalWrt 固件（bcmbca/generic -> fiberhome_hg5382a3）'
+        description: '编译 ImmortalWrt 固件（按矩阵构建全部/所选设备）'
         type: boolean
         default: true
       build_tools:
-        description: '编译 aarch64 静态工具（bcm685xx-migration-tools / bcm685xx-factory）'
+        description: '编译路由端 aarch64 静态工具（三板通用）'
         type: boolean
         default: true
       publish_release:
-        description: '把产物发布到本仓库 Release（Artifact 始终会上传）'
+        description: '把本次所有产物发布到本仓库 Release（Artifact 始终上传）'
         type: boolean
         default: false
       release_tag:
-        description: 'Release tag，留空自动生成 hg5382a3-<日期-时间>'
+        description: 'Release tag，留空自动生成 bcm685xx-<日期-时间>'
         type: string
         default: ''
       uboot_ref:
-        description: 'U-Boot 源码 ref（分支 / tag / commit）'
+        description: 'crysister/bcm685xx-uboot ref（默认 main）'
         type: string
-        default: '98c29fabf940e38bb7c02752cce1db5937bb1d59'
+        default: main
       firmware_ref:
-        description: 'ImmortalWrt 源码 ref（分支 / tag / commit）'
+        description: 'crysister/bcm685xx-immortalwrt ref（默认 master）'
         type: string
-        default: '72e9e34ba038ee5297f7d7ac4cb6c095e9c41124'
+        default: master
       tools_ref:
-        description: 'bcm685xx-migration-tools 源码 ref'
+        description: 'crysister/bcm685xx-migration-tools ref（默认 main）'
         type: string
-        default: 'c56033de13381137c164c4a710f29adea772c513'
+        default: main
       factory_ref:
-        description: 'bcm685xx-factory 源码 ref'
+        description: 'crysister/bcm685xx-factory ref（默认 main）'
         type: string
-        default: 'eacd6911ebb8db5b1a6e20f30c9237e671d8002f'
+        default: main
 
 permissions:
   contents: write
 
 concurrency:
-  group: hg5382a3-build-${{ github.ref }}
+  group: bcm685xx-build-${{ github.ref }}
   cancel-in-progress: false
 
 env:
@@ -64,13 +75,31 @@ env:
 
 jobs:
   # ==========================================================================
-  # 1) U-Boot：约 2~4 分钟
+  # 1) U-Boot：直接调用上游 scripts/build-bcm685xx.sh，约 2~4 分钟/板
   # ==========================================================================
   uboot:
-    name: U-Boot (HG5382A3)
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_uboot }}
+    name: U-Boot (${{ matrix.target }})
+    if: >-
+      ${{ (github.event_name != 'workflow_dispatch' || inputs.build_uboot) &&
+          ((inputs.board || 'all') == 'all' || (inputs.board || 'all') == matrix.board) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - board: tewa-1108v
+            target: tewa-1108v
+            defconfig: tewa_1108v_defconfig
+          - board: fiberhome-hg5382a3
+            target: fiberhome-hg5382a3
+            defconfig: fiberhome_hg5382a3_defconfig
+          - board: sony-g3000t
+            target: sony-g3000t
+            defconfig: sony_g3000t_defconfig
+          - board: sony-g3000t
+            target: sony-g3000t-vmlinux
+            defconfig: sony_g3000t_vmlinux_defconfig
     steps:
       - name: 安装编译依赖
         run: |
@@ -80,9 +109,9 @@ jobs:
             swig python3 python3-dev python3-pyelftools python3-setuptools \
             libyaml-dev device-tree-compiler gcc-aarch64-linux-gnu git file
 
-      - name: 拉取 U-Boot 源码
+      - name: 拉取上游 U-Boot 源码
         env:
-          REF: ${{ inputs.uboot_ref || '98c29fabf940e38bb7c02752cce1db5937bb1d59' }}
+          REF: ${{ inputs.uboot_ref || 'main' }}
         run: |
           set -e
           git init "$GITHUB_WORKSPACE/uboot"
@@ -90,35 +119,35 @@ jobs:
           git remote add origin "https://github.com/${UBOOT_REPO}.git"
           git fetch --depth 1 origin "$REF"
           git checkout --detach FETCH_HEAD
-          echo "commit: $(git rev-parse HEAD)"
+          echo "uboot ref=$REF commit=$(git rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: 编译 U-Boot
+      - name: 调用上游构建脚本编译 U-Boot
+        env:
+          REF: ${{ inputs.uboot_ref || 'main' }}
+          CROSS_COMPILE: aarch64-linux-gnu-
         run: |
           set -e
           cd uboot
-          make O=build-hg ARCH=arm CROSS_COMPILE=aarch64-linux-gnu- fiberhome_hg5382a3_defconfig
-          make O=build-hg ARCH=arm CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)"
-          ls -l build-hg/u-boot.bin
-          sha256sum build-hg/u-boot.bin | tee build-hg/u-boot.bin.sha256
+          ./scripts/build-bcm685xx.sh "${{ matrix.target }}"
+          ls -l "output/${{ matrix.target }}/"
+          cat "output/${{ matrix.target }}/SHA256SUMS"
           {
-            echo "### U-Boot 产物"
+            echo "### U-Boot: ${{ matrix.target }} (${{ matrix.defconfig }})"
             echo '```'
-            sha256sum build-hg/u-boot.bin
+            cat "output/${{ matrix.target }}/SHA256SUMS"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: 上传 U-Boot Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: uboot-hg5382a3
-          path: |
-            uboot/build-hg/u-boot.bin
-            uboot/build-hg/u-boot.bin.sha256
+          name: uboot-${{ matrix.target }}
+          path: uboot/output/${{ matrix.target }}/*
           if-no-files-found: error
           retention-days: 30
 
   # ==========================================================================
-  # 2) 路由端静态工具：约 3~6 分钟
+  # 2) 路由端静态工具：两款 Rust 工具均直接拉取 crysister 上游，约 3~6 分钟
   # ==========================================================================
   tools:
     name: Tools (aarch64 静态)
@@ -137,7 +166,7 @@ jobs:
 
       - name: 编译 bcm685xx-migration-tools
         env:
-          REF: ${{ inputs.tools_ref || 'c56033de13381137c164c4a710f29adea772c513' }}
+          REF: ${{ inputs.tools_ref || 'main' }}
         run: |
           set -e
           git init "$GITHUB_WORKSPACE/mtools"
@@ -145,14 +174,14 @@ jobs:
           git remote add origin "https://github.com/${TOOLS_REPO}.git"
           git fetch --depth 1 origin "$REF"
           git checkout --detach FETCH_HEAD
-          echo "mtools commit: $(git rev-parse HEAD)"
+          echo "mtools ref=$REF commit=$(git rev-parse HEAD)"
           cargo build --release --locked --target aarch64-unknown-linux-musl
           file target/aarch64-unknown-linux-musl/release/bcm685xx-migration-tools
           sha256sum target/aarch64-unknown-linux-musl/release/bcm685xx-migration-tools
 
       - name: 编译 bcm685xx-factory
         env:
-          REF: ${{ inputs.factory_ref || 'eacd6911ebb8db5b1a6e20f30c9237e671d8002f' }}
+          REF: ${{ inputs.factory_ref || 'main' }}
         run: |
           set -e
           git init "$GITHUB_WORKSPACE/factory"
@@ -160,7 +189,7 @@ jobs:
           git remote add origin "https://github.com/${FACTORY_REPO}.git"
           git fetch --depth 1 origin "$REF"
           git checkout --detach FETCH_HEAD
-          echo "factory commit: $(git rev-parse HEAD)"
+          echo "factory ref=$REF commit=$(git rev-parse HEAD)"
           cargo build --release --locked --target aarch64-unknown-linux-musl
           file target/aarch64-unknown-linux-musl/release/bcm685xx-factory
           sha256sum target/aarch64-unknown-linux-musl/release/bcm685xx-factory
@@ -168,7 +197,7 @@ jobs:
       - name: 上传 Tools Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: tools-hg5382a3
+          name: tools-bcm685xx
           path: |
             mtools/target/aarch64-unknown-linux-musl/release/bcm685xx-migration-tools
             factory/target/aarch64-unknown-linux-musl/release/bcm685xx-factory
@@ -176,13 +205,28 @@ jobs:
           retention-days: 30
 
   # ==========================================================================
-  # 3) ImmortalWrt 固件：首次全量约 2~4 小时（GitHub 单 job 硬上限 6 小时）
+  # 3) ImmortalWrt 固件：按矩阵编译各设备，首次全量约 2~4 小时/板（job 上限 6 小时）
   # ==========================================================================
   firmware:
-    name: ImmortalWrt (fiberhome_hg5382a3)
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_firmware }}
+    name: ImmortalWrt (${{ matrix.board }})
+    if: >-
+      ${{ (github.event_name != 'workflow_dispatch' || inputs.build_firmware) &&
+          ((inputs.board || 'all') == 'all' || (inputs.board || 'all') == matrix.board) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - board: tewa-1108v
+            config: configs/bcm685xx.config
+            device: tianyi_tewa_1108v
+          - board: fiberhome-hg5382a3
+            config: configs/fiberhome-hg5382a3.config
+            device: fiberhome_hg5382a3
+          - board: sony-g3000t
+            config: configs/sony-g3000t.config
+            device: sony_nsd_g3000t
     steps:
       - name: 释放磁盘空间
         run: |
@@ -215,9 +259,9 @@ jobs:
             xmlto xxd zlib1g-dev libgnutls28-dev libjson-c-dev libyaml-dev \
             bc file zstd time
 
-      - name: 拉取 ImmortalWrt 源码
+      - name: 拉取上游 ImmortalWrt 源码
         env:
-          REF: ${{ inputs.firmware_ref || '72e9e34ba038ee5297f7d7ac4cb6c095e9c41124' }}
+          REF: ${{ inputs.firmware_ref || 'master' }}
         run: |
           set -e
           git init "$GITHUB_WORKSPACE/openwrt"
@@ -225,15 +269,16 @@ jobs:
           git remote add origin "https://github.com/${FIRMWARE_REPO}.git"
           git fetch --depth 1 origin "$REF"
           git checkout --detach FETCH_HEAD
-          echo "firmware commit: $(git rev-parse HEAD)"
+          echo "firmware ref=$REF commit=$(git rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: 缓存 dl/ 源码包
         uses: actions/cache@v4
         with:
           path: openwrt/dl
-          key: dl-${{ inputs.firmware_ref }}-${{ github.run_id }}
+          key: dl-${{ inputs.firmware_ref || 'master' }}-${{ matrix.board }}-${{ github.run_id }}
           restore-keys: |
-            dl-${{ inputs.firmware_ref }}-
+            dl-${{ inputs.firmware_ref || 'master' }}-${{ matrix.board }}-
+            dl-${{ inputs.firmware_ref || 'master' }}-
             dl-
 
       - name: feeds 更新与安装
@@ -244,22 +289,19 @@ jobs:
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
-      - name: 载入 bcm685xx 配置
+      - name: 载入 ${{ matrix.board }} 配置
         run: |
           set -e
           cd openwrt
-          if [ -f configs/fiberhome-hg5382a3.config ]; then
-            cp configs/fiberhome-hg5382a3.config .config
-          else
-            cp configs/bcm685xx.config .config
-          fi
+          test -f "${{ matrix.config }}"
+          cp "${{ matrix.config }}" .config
           make defconfig
-          if ! grep -q '^CONFIG_TARGET_bcmbca_generic_DEVICE_fiberhome_hg5382a3=y' .config; then
-            echo "::error::配置里没有选中 fiberhome_hg5382a3 设备"
+          if ! grep -q '^CONFIG_TARGET_bcmbca_generic_DEVICE_${{ matrix.device }}=y' .config; then
+            echo "::error::配置里没有选中 ${{ matrix.device }} 设备"
             grep -E 'CONFIG_TARGET_(bcmbca|DEVICE|MULTI_PROFILE)' .config | head -30 || true
             exit 1
           fi
-          grep -E '^CONFIG_TARGET_(bcmbca|bcmbca_generic|MULTI_PROFILE)|fiberhome_hg5382a3' .config | head -10
+          grep -E '^CONFIG_TARGET_(bcmbca|bcmbca_generic)|DEVICE_${{ matrix.device }}' .config | head -10
 
       - name: 下载源码包
         run: |
@@ -292,7 +334,7 @@ jobs:
           test -s bin/targets/bcmbca/generic/sha256sums
           ls bin/targets/bcmbca/generic/*sysupgrade* >/dev/null
           {
-            echo "### ImmortalWrt 产物"
+            echo "### ImmortalWrt: ${{ matrix.board }} (${{ matrix.device }})"
             echo '```'
             cat bin/targets/bcmbca/generic/sha256sums
             echo '```'
@@ -301,7 +343,7 @@ jobs:
       - name: 上传固件 Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: immortalwrt-hg5382a3
+          name: immortalwrt-${{ matrix.board }}
           path: openwrt/bin/targets/bcmbca/generic/*
           if-no-files-found: error
           retention-days: 30
@@ -312,7 +354,9 @@ jobs:
   release:
     name: 发布 Release
     needs: [uboot, firmware, tools]
-    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.publish_release && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    if: >-
+      ${{ always() && github.event_name == 'workflow_dispatch' && inputs.publish_release &&
+          !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -320,26 +364,43 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           path: dist
-          merge-multiple: true
 
-      - name: 生成校验和并创建 Release
+      - name: 汇总产物、生成校验和并创建 Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG_IN: ${{ inputs.release_tag }}
-          UBOOT_REF: ${{ inputs.uboot_ref || '98c29fabf940e38bb7c02752cce1db5937bb1d59' }}
-          FW_REF: ${{ inputs.firmware_ref || '72e9e34ba038ee5297f7d7ac4cb6c095e9c41124' }}
+          BOARD_IN: ${{ inputs.board || 'all' }}
+          UBOOT_REF: ${{ inputs.uboot_ref || 'main' }}
+          FW_REF: ${{ inputs.firmware_ref || 'master' }}
+          MTOOLS_REF: ${{ inputs.tools_ref || 'main' }}
+          FACTORY_REF: ${{ inputs.factory_ref || 'main' }}
         run: |
           set -e
-          cd dist
-          find . -mindepth 1 -maxdepth 1 -type d -exec rm -rf {} +
+          mkdir -p release
+          # 按 artifact 目录展平，遇同名文件（如各板 sha256sums）自动加目录前缀避免覆盖
+          find dist -type f | sort | while IFS= read -r f; do
+            base="$(basename "$f")"
+            prefix="$(echo "$(dirname "$f")" | tr '/.' '__')"
+            if [ -e "release/$base" ]; then
+              cp "$f" "release/${prefix}_${base}"
+            else
+              cp "$f" "release/$base"
+            fi
+          done
+          cd release
           ls -lh
           sha256sum ./* > SHA256SUMS.txt
-          TAG="${TAG_IN:-hg5382a3-$(date +%Y%m%d-%H%M)}"
+          TAG="${TAG_IN:-bcm685xx-$(date +%Y%m%d-%H%M)}"
           gh release create "$TAG" \
             --repo "$GITHUB_REPOSITORY" \
-            --title "HG5382A3 build ${TAG}" \
-            --notes "自动构建（未经过实机验证，刷机前请备份全部分区）
-          - U-Boot: \`${UBOOT_REF}\`
-          - ImmortalWrt: \`${FW_REF}\`
-          - 校验和见 SHA256SUMS.txt" \
+            --title "BCM685xx build ${TAG}" \
+            --notes "Broadcom BCM685xx 云端自动构建（设备：\`${BOARD_IN}\`，未经过实机验证，刷机前请备份全部分区）
+
+          上游源码均直接拉取自 https://github.com/crysister ：
+          - bcm685xx-uboot: \`${UBOOT_REF}\`
+          - bcm685xx-immortalwrt: \`${FW_REF}\`
+          - bcm685xx-migration-tools: \`${MTOOLS_REF}\`
+          - bcm685xx-factory: \`${FACTORY_REF}\`
+
+          校验和见 SHA256SUMS.txt" \
             ./*
