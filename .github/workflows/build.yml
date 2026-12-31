@@ -400,21 +400,38 @@ jobs:
           MTOOLS_REF: ${{ inputs.tools_ref || 'main' }}
           FACTORY_REF: ${{ inputs.factory_ref || 'main' }}
         run: |
-          set -e
+          set -euo pipefail
+          rm -rf release
           mkdir -p release
-          # 按 artifact 目录展平，遇同名文件（如各板 sha256sums）自动加目录前缀避免覆盖
-          find dist -type f | sort | while IFS= read -r f; do
+          # 按 artifact 目录展平；GitHub Release 资产名不区分大小写（如 SHA256SUMS 与 sha256sums 会冲突），
+          # 这里用全小写 key 去重，冲突时自动加 artifact 目录前缀（仍冲突再追加序号）
+          declare -A seen
+          while IFS= read -r f; do
             base="$(basename "$f")"
-            prefix="$(echo "$(dirname "$f")" | tr '/.' '__')"
-            if [ -e "release/$base" ]; then
-              cp "$f" "release/${prefix}_${base}"
+            key="${base,,}"
+            if [[ -n "${seen[$key]:-}" ]]; then
+              prefix="$(dirname "$f" | tr '/.' '__')"
+              name="${prefix}_${base}"
+              n=1
+              while [[ -n "${seen[${name,,}]:-}" ]]; do
+                name="${prefix}_${n}_${base}"
+                n=$((n + 1))
+              done
             else
-              cp "$f" "release/$base"
+              name="$base"
             fi
-          done
+            seen["${name,,}"]=1
+            cp -- "$f" "release/$name"
+          done < <(find dist -type f | sort)
+          # 上传前再兜底检查一次大小写不敏感的重复名，避免创建 Release 后上传中途失败
+          dups="$(find release -maxdepth 1 -type f -printf '%f\n' | tr '[:upper:]' '[:lower:]' | sort | uniq -d)"
+          if [ -n "$dups" ]; then
+            echo "::error::Duplicate release asset names (case-insensitive): $dups" >&2
+            exit 1
+          fi
           cd release
-          ls -lh
           sha256sum ./* > SHA256SUMS.txt
+          ls -lh
           TAG="${TAG_IN:-bcm685xx-$(date +%Y%m%d-%H%M)}"
           gh release create "$TAG" \
             --repo "$GITHUB_REPOSITORY" \
